@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendario PQRs</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#e8eaf0;padding:14px;min-height:100vh}
+
+h1{text-align:center;font-size:19px;font-weight:700;background:#FFB800;color:#333;padding:10px 16px;border-radius:6px;margin-bottom:10px;letter-spacing:1px}
+
+/* NAV */
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:6px;flex-wrap:wrap}
+.nav-left{display:flex;align-items:center;gap:6px}
+.month-sel{font-size:13px;font-weight:700;padding:6px 26px 6px 10px;border:none;border-radius:6px;background:#4472C4;color:#fff;cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath fill='%23fff' d='M5 7L0 0h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+.month-sel:focus{outline:none}
+.year-inp{font-size:13px;font-weight:700;padding:6px 8px;border:none;border-radius:6px;background:#4472C4;color:#fff;width:70px;text-align:center}
+.year-inp:focus{outline:none;background:#3461b0}
+.nav-center{font-size:14px;font-weight:700;text-align:center;color:#333;text-transform:uppercase;letter-spacing:.5px;flex:1}
+.nav-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.btn{border:none;border-radius:6px;padding:6px 11px;cursor:pointer;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.btn-save{background:#217346;color:#fff}
+.btn-save:hover{background:#185c38}
+.btn-save.dirty{animation:pulse 1.5s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(33,115,70,.5)}50%{box-shadow:0 0 0 5px rgba(33,115,70,0)}}
+.btn-del{background:#E24B4A;color:#fff}.btn-del:hover{background:#c43b3a}
+.btn-import{background:#5C8A3C;color:#fff}.btn-import:hover{background:#4a7030}
+.btn-export{background:#1F5C99;color:#fff}.btn-export:hover{background:#174a7a}
+.save-status{font-size:11px;color:#555;font-style:italic}
+#fileInput{display:none}
+
+/* ═══════════════════════════════════════════════════════════
+   LAYOUT
+   Row 1 : Semanas 1–4  (4 equal columns)
+   Row 2a: Semana 5 + PENDIENTES side-by-side (when 5 weeks)
+   Row 2b: PENDIENTES alone, same width as one week (4 weeks)
+   PENDIENTES is always last.
+   ═══════════════════════════════════════════════════════════ */
+
+.wgrid-outer{display:flex;flex-direction:column;gap:10px;margin-bottom:14px;}
+
+/* Row 1: always exactly 4 equal week columns */
+.wrow-top{
+  display:flex;
+  gap:10px;
+  align-items:stretch;
+}
+
+/* Row 2 */
+.wrow-bot{
+  display:flex;
+  gap:10px;
+  align-items:stretch;
+}
+
+/* col-wrap takes equal share by default, overridden by inline width when resized */
+.col-wrap{flex:1;position:relative;min-width:80px;}
+
+/* All blocks */
+.wblock,.pend-block{
+  border:1px solid #bbb;border-radius:8px;overflow:hidden;
+  background:#fff;display:flex;flex-direction:column;
+}
+.pend-block{border-color:#9B59B6;}
+
+/* Week/pendientes header */
+.whead{
+  background:#FF6600;color:#fff;text-align:center;
+  font-size:13px;font-weight:700;padding:7px 0;letter-spacing:.5px;
+  border-bottom:2px solid #d45500;flex-shrink:0;
+}
+.whead.var-head{background:#0097A7;border-bottom:2px solid #006978;}
+.var-block{border:1px solid #0097A7;border-radius:8px;overflow:hidden;background:#fff;display:flex;flex-direction:column;}
+.var-inner{display:flex;flex-direction:column;gap:3px;padding:6px;flex:1;overflow-y:auto;}
+.var-inner.drag-over{background:rgba(0,151,167,.1);outline:2px dashed #0097A7;border-radius:4px;}
+
+/* Days stack */
+.week-days{display:flex;flex-direction:column;flex:1;}
+
+/* Each day row — taller so content breathes */
+.drow{
+  display:grid;grid-template-columns:26px 1fr;
+  border-top:1px solid #e8e8e8;
+  flex:1;min-height:52px;
+}
+.drow:first-child{border-top:none;}
+.drow.we{background:#FFFDE7;}
+.drow.festivo{background:#DDEEFF;}
+.drow.out-month{background:#f5f5f5;}
+
+/* Day number */
+.dnum{
+  font-size:12px;color:#bbb;padding:6px 2px 0 5px;
+  font-weight:700;flex-shrink:0;
+}
+.dnum.cur{color:#555;}
+.dnum.fn{color:#1565C0;font-weight:800;}
+
+/* Events area */
+.devs{
+  display:flex;flex-direction:column;gap:3px;
+  padding:4px 5px;min-width:0;overflow:hidden;
+  transition:background .1s;
+}
+.devs.drag-over{background:rgba(68,114,196,.13);border-radius:4px;outline:2px dashed #4472C4;}
+
+/* Festivo label — prominent and readable */
+.fes-label{
+  font-size:11px;font-weight:700;color:#0D47A1;background:#BBDEFB;
+  border-radius:3px;padding:3px 6px;margin-bottom:2px;display:block;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  border-left:4px solid #1565C0;
+}
+
+/* Event pill */
+.ep{
+  border-radius:4px;padding:4px 7px;font-size:11px;font-weight:600;
+  cursor:grab;line-height:1.4;white-space:normal;word-break:break-word;
+  width:100%;border:1px solid rgba(0,0,0,.12);text-align:left;
+  display:block;user-select:none;
+}
+.ep:hover{filter:brightness(.91);}
+.ep.dragging{opacity:.35;cursor:grabbing;}
+
+.ab{
+  background:none;border:1px dashed #ddd;border-radius:3px;
+  font-size:10px;color:#bbb;cursor:pointer;padding:3px 5px;
+  margin-top:2px;text-align:left;width:100%;
+}
+.ab:hover{background:#f5f5f5;color:#555;}
+
+/* PENDIENTES inner */
+.pend-inner{
+  display:flex;flex-direction:column;gap:3px;
+  padding:6px;flex:1;overflow-y:auto;
+}
+.pend-inner.drag-over{background:rgba(106,13,173,.08);outline:2px dashed #6A0DAD;border-radius:4px;}
+
+/* ── Search bar ── */
+.search-bar{
+  display:flex;align-items:center;gap:8px;
+  background:#fff;border:1.5px solid #4472C4;border-radius:8px;
+  padding:6px 12px;margin-bottom:12px;flex-shrink:0;
+}
+.search-bar input{
+  flex:1;border:none;outline:none;font-size:13px;color:#222;
+  font-family:Arial,sans-serif;background:transparent;min-width:0;
+}
+.search-bar input::placeholder{color:#aaa;}
+.search-icon{color:#4472C4;font-size:16px;flex-shrink:0;}
+.search-count{font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;}
+.search-nav{display:flex;gap:4px;flex-shrink:0;}
+.search-nav button{
+  background:#4472C4;color:#fff;border:none;border-radius:4px;
+  padding:3px 8px;cursor:pointer;font-size:12px;font-weight:700;
+}
+.search-nav button:hover{background:#3461b0;}
+.btn-clear-search{
+  background:none;border:none;color:#aaa;cursor:pointer;
+  font-size:16px;line-height:1;padding:0 2px;flex-shrink:0;
+}
+.btn-clear-search:hover{color:#E24B4A;}
+
+/* Highlight matching text inside pills */
+.ep mark{background:#FFD700;color:#333;border-radius:2px;padding:0 1px;}
+/* Dimmed non-matching pills */
+.ep.search-no-match{opacity:0.18;filter:grayscale(60%);}
+/* Currently focused search result */
+.ep.search-focus{outline:3px solid #1565C0;outline-offset:1px;filter:brightness(1.05);}
+
+/* ── Column resize ── */
+.wrow-top, .wrow-bot{position:relative;}
+.col-wrap{position:relative;min-width:80px;}
+.col-wrap .resize-handle{
+  position:absolute;top:0;right:-5px;width:10px;height:100%;
+  cursor:col-resize;z-index:10;user-select:none;
+  display:flex;align-items:center;justify-content:center;
+}
+.col-wrap .resize-handle::after{
+  content:'';display:block;width:3px;height:40px;
+  background:rgba(68,114,196,.25);border-radius:2px;
+}
+.col-wrap .resize-handle:hover::after,
+.col-wrap .resize-handle.dragging::after{background:#4472C4;}
+
+/* ── Confirm overlay ── */
+.conf-ov{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);z-index:300;align-items:center;justify-content:center}
+.conf-ov.open{display:flex}
+.conf-box{background:#fff;border-radius:10px;padding:1.5rem;width:340px;max-width:96vw;box-shadow:0 4px 24px rgba(0,0,0,.2)}
+.conf-title{font-size:15px;font-weight:700;color:#C0392B;margin-bottom:.6rem}
+.conf-msg{font-size:13px;color:#555;margin-bottom:1.2rem;line-height:1.5}
+.conf-acts{display:flex;gap:8px;justify-content:flex-end}
+.conf-cancel{background:none;border:1px solid #ccc;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px;color:#666;font-weight:600}
+.conf-cancel:hover{background:#f0f0f0}
+.conf-ok{background:#E24B4A;border:none;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px;color:#fff;font-weight:700}
+.conf-ok:hover{background:#c43b3a}
+
+/* ── Event modal ── */
+.ov{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center}
+.ov.open{display:flex}
+.modal{background:#fff;border-radius:10px;border:1px solid #ccc;padding:1.5rem;width:400px;max-width:96vw;max-height:92vh;overflow-y:auto;box-shadow:0 4px 24px rgba(0,0,0,.18)}
+.mtop{display:flex;align-items:center;justify-content:space-between;margin-bottom:.6rem}
+.mtitle{font-size:15px;font-weight:700;color:#1F4E79}
+.mclose{background:none;border:none;font-size:20px;cursor:pointer;color:#999;line-height:1}
+.mmeta{font-size:12px;color:#888;margin-bottom:.9rem;font-weight:600;border-bottom:1px solid #eee;padding-bottom:.6rem}
+.mform label{font-size:11px;color:#555;display:block;margin-top:10px;margin-bottom:3px;font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.mform input,.mform textarea{width:100%;font-size:13px;padding:7px 9px;border:1px solid #ccc;border-radius:5px;background:#f9f9f9;color:#111;font-family:Arial,sans-serif}
+.mform textarea{resize:vertical;min-height:60px}
+.mform input:focus,.mform textarea:focus{outline:none;border-color:#4472C4;background:#fff}
+.color-select-wrap{position:relative}
+.color-preview{display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid #ccc;border-radius:5px;background:#f9f9f9;cursor:pointer;user-select:none}
+.color-preview:hover{border-color:#4472C4}
+.color-dot{width:16px;height:16px;border-radius:3px;flex-shrink:0;border:1px solid rgba(0,0,0,.12)}
+.color-preview-name{font-size:13px;color:#111;flex:1}
+.color-preview-arrow{font-size:10px;color:#888}
+.color-dropdown{display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#fff;border:1px solid #ccc;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:400;max-height:220px;overflow-y:auto}
+.color-dropdown.open{display:block}
+.color-option{display:flex;align-items:center;gap:10px;padding:7px 10px;cursor:pointer}
+.color-option:hover{background:#f0f4ff}
+.color-option.sel{background:#e8eef7}
+.color-opt-dot{width:16px;height:16px;border-radius:3px;flex-shrink:0;border:1px solid rgba(0,0,0,.1)}
+.color-opt-name{font-size:13px;color:#333}
+.macts{display:flex;gap:8px;margin-top:1.2rem;justify-content:flex-end;flex-wrap:wrap}
+.bcan{background:none;border:1px solid #ccc;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px;color:#666;font-weight:600}
+.bsav{background:#4472C4;border:none;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px;color:#fff;font-weight:700}
+.bdel{background:#E24B4A;border:none;border-radius:5px;padding:7px 14px;cursor:pointer;font-size:12px;color:#fff;font-weight:700}
+.bcan:hover{background:#f0f0f0}.bsav:hover{background:#3461b0}.bdel:hover{background:#c43b3a}
+</style>
+</head>
+<body>
+
+<h1>CALENDARIO DE ACTIVIDADES PQR's</h1>
+
+<!-- Search bar -->
+<div class="search-bar" id="searchBar">
+  <span class="search-icon">&#128269;</span>
+  <input type="text" id="searchInput" placeholder="Buscar en todos los eventos... (proceso, dirección, actividad, observaciones)"
+    oninput="onSearch()" onkeydown="searchKeyNav(event)">
+  <span class="search-count" id="searchCount"></span>
+  <div class="search-nav" id="searchNav" style="display:none">
+    <button onclick="searchStep(-1)">&#8593;</button>
+    <button onclick="searchStep(1)">&#8595;</button>
+  </div>
+  <button class="btn-clear-search" id="searchClear" style="display:none" onclick="clearSearch()" title="Limpiar búsqueda">&#x2715;</button>
+</div>
+
+<div class="nav">
+  <div class="nav-left">
+    <select class="month-sel" id="monthSel" onchange="onMonthSel()">
+      <option value="0">Enero</option><option value="1">Febrero</option>
+      <option value="2">Marzo</option><option value="3">Abril</option>
+      <option value="4">Mayo</option><option value="5">Junio</option>
+      <option value="6">Julio</option><option value="7">Agosto</option>
+      <option value="8">Septiembre</option><option value="9">Octubre</option>
+      <option value="10">Noviembre</option><option value="11">Diciembre</option>
+    </select>
+    <input class="year-inp" id="yearInp" type="number" min="2000" max="2100" onchange="onYearInp()">
+  </div>
+  <div class="nav-center" id="ml"></div>
+  <div class="nav-right">
+    <span class="save-status" id="saveStatus"></span>
+    <span id="gsStatus" style="font-size:11px;color:#555;font-style:italic"></span>
+    <button class="btn" id="btnLogin" onclick="gsLogin()" style="background:#4285F4;color:#fff;display:none">&#128100; Conectar Google</button>
+    <button class="btn btn-save" id="btnSave" onclick="saveNow()">&#128190; Guardar</button>
+    <button class="btn btn-del" onclick="confirmDelete()">&#128465; Eliminar mes</button>
+    <button class="btn btn-import" onclick="document.getElementById('fileInput').click()">&#8593; Importar</button>
+    <button class="btn btn-export" onclick="exportExcel()">&#8595; Exportar Excel</button>
+    <input type="file" id="fileInput" accept=".json,.xlsx,.xls" onchange="importData(event)">
+  </div>
+</div>
+
+<div class="wgrid-outer" id="cal"></div>
+
+<!-- Confirm -->
+<div class="conf-ov" id="confOv">
+  <div class="conf-box">
+    <div class="conf-title">&#9888; Eliminar eventos del mes</div>
+    <div class="conf-msg" id="confMsg"></div>
+    <div class="conf-acts">
+      <button class="conf-cancel" onclick="document.getElementById('confOv').classList.remove('open')">Cancelar</button>
+      <button class="conf-ok" onclick="deleteMonth()">Sí, eliminar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Event modal -->
+<div class="ov" id="ov">
+  <div class="modal">
+    <div class="mtop">
+      <div class="mtitle" id="mt">Actividad</div>
+      <button class="mclose" onclick="close2()">&#x2715;</button>
+    </div>
+    <div class="mmeta" id="mm"></div>
+    <div class="mform">
+      <label>Número de proceso</label>
+      <input id="f1" type="text" placeholder="Ej: 9853321">
+      <label>Ubicación / Dirección</label>
+      <input id="f2" type="text" placeholder="Ej: Calle 26A # C-26B">
+      <label>Actividad / Descripción</label>
+      <input id="f3" type="text" placeholder="Ej: REALCE DE RED BT">
+      <label>Elemento a consignar</label>
+      <input id="f4" type="text" placeholder="Ej: Transformador T-0817">
+      <label>Hora de la consignación</label>
+      <input id="f5" type="text" placeholder="Ej: 09:00 - 04:00">
+      <label>Observaciones</label>
+      <textarea id="f6" placeholder="Notas, responsable, condiciones..."></textarea>
+      <label>Color del evento</label>
+      <div class="color-select-wrap" id="csw">
+        <div class="color-preview" id="cprev" onclick="toggleColorDrop()">
+          <div class="color-dot" id="cdot"></div>
+          <span class="color-preview-name" id="cname"></span>
+          <span class="color-preview-arrow">&#9660;</span>
+        </div>
+        <div class="color-dropdown" id="cdrop"></div>
+      </div>
+    </div>
+    <div class="macts">
+      <button class="bdel" id="bd" style="display:none" onclick="del()">Eliminar</button>
+      <button class="bcan" onclick="close2()">Cancelar</button>
+      <button class="bsav" onclick="save()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ── Google Sheets Integration ─────────────────────────────────
+const GS_CLIENT_ID = '420402051980-0qggbkvt1u0i9g7sotfdn32388nsnjea.apps.googleusercontent.com';
+const GS_SHEET_ID  = '1sj7_b3N128ZO6OG7xueoKcD4VcxTl7zU6j3XUuGrfrA';
+const GS_SCOPE     = 'https://www.googleapis.com/auth/spreadsheets';
+const GS_API       = 'https://sheets.googleapis.com/v4/spreadsheets';
+let gsToken = null;
+
+function gsSetStatus(msg, color){
+  const el = document.getElementById('gsStatus');
+  el.textContent = msg;
+  el.style.color = color || '#555';
+}
+
+function gsLogin(){
+  const client = google.accounts.oauth2.initTokenClient({
+    client_id: GS_CLIENT_ID,
+    scope: GS_SCOPE,
+    ux_mode: 'popup',
+    callback: async (resp) => {
+      if(resp.error){ gsSetStatus('Error: ' + resp.error, '#c00'); return; }
+      gsToken = resp.access_token;
+      document.getElementById('btnLogin').style.display = 'none';
+      gsSetStatus('✓ Conectado a Google Sheets', '#217346');
+      await gsLoad();
+    }
+  });
+  client.requestAccessToken({prompt: 'consent'});
+}
+
+async function gsFetch(method, range, body){
+  if(!gsToken) return null;
+  const url = method === 'GET'
+    ? `${GS_API}/${GS_SHEET_ID}/values/${encodeURIComponent(range)}`
+    : `${GS_API}/${GS_SHEET_ID}/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
+  const opts = { method, headers: { Authorization: `Bearer ${gsToken}`, 'Content-Type': 'application/json' } };
+  if(body) opts.body = JSON.stringify(body);
+  const r = await fetch(url, opts);
+  if(r.status === 401){ gsToken = null; document.getElementById('btnLogin').style.display = ''; gsSetStatus('Sesión expirada — reconectar', '#c00'); return null; }
+  return r.ok ? r.json() : null;
+}
+
+// Save evs/pends/varios as JSON in cell A1 of sheet "Datos"
+async function gsSave(){
+  if(!gsToken){ gsSetStatus('Sin conexión a Google', '#c00'); return false; }
+  gsSetStatus('Guardando en Sheets…', '#F39C12');
+  const payload = JSON.stringify({evs, pends, varios, savedAt: new Date().toISOString()});
+  // Ensure sheet "Datos" exists
+  await gsEnsureSheet();
+  const res = await gsFetch('PUT', 'Datos!A1', { range:'Datos!A1', majorDimension:'ROWS', values:[[payload]] });
+  if(res){ gsSetStatus('✓ Guardado en Google Sheets', '#217346'); return true; }
+  gsSetStatus('Error al guardar en Sheets', '#c00'); return false;
+}
+
+async function gsLoad(){
+  if(!gsToken) return;
+  gsSetStatus('Cargando datos…', '#F39C12');
+  const res = await gsFetch('GET', 'Datos!A1');
+  if(res && res.values && res.values[0] && res.values[0][0]){
+    try{
+      const d = JSON.parse(res.values[0][0]);
+      if(d.evs){ evs={}; Object.assign(evs, d.evs); }
+      if(d.pends){ pends={}; Object.assign(pends, d.pends); }
+      if(d.varios){ varios={}; Object.assign(varios, d.varios); }
+      gsSetStatus('✓ Datos cargados desde Sheets', '#217346');
+      render();
+    } catch(e){ gsSetStatus('Error al leer datos', '#c00'); }
+  } else {
+    gsSetStatus('Hoja vacía — listo para guardar', '#217346');
+  }
+}
+
+async function gsEnsureSheet(){
+  // Get sheet list
+  const r = await fetch(`${GS_API}/${GS_SHEET_ID}`, { headers:{ Authorization:`Bearer ${gsToken}` }});
+  if(!r.ok) return;
+  const meta = await r.json();
+  const exists = meta.sheets && meta.sheets.some(s => s.properties.title === 'Datos');
+  if(!exists){
+    await fetch(`${GS_API}/${GS_SHEET_ID}:batchUpdate`, {
+      method:'POST',
+      headers:{ Authorization:`Bearer ${gsToken}`, 'Content-Type':'application/json' },
+      body: JSON.stringify({ requests:[{ addSheet:{ properties:{ title:'Datos' } } }] })
+    });
+  }
+}
+
+window.addEventListener('load', ()=>{
+  // Show login button once Google Identity script is ready
+  const check = setInterval(()=>{
+    if(window.google && google.accounts){
+      clearInterval(check);
+      document.getElementById('btnLogin').style.display = '';
+      gsSetStatus('Sin conectar a Google Sheets', '#888');
+    }
+  }, 200);
+});
+
+// ── Palette ───────────────────────────────────────────────────
+const PAL=[
+  {bg:'#E8EEF7',tx:'#1F3A6E',name:'Azul claro'},
+  {bg:'#FFD700',tx:'#6B4500',name:'Amarillo'},
+  {bg:'#00B0F0',tx:'#003050',name:'Celeste'},
+  {bg:'#70AD47',tx:'#1E3D0E',name:'Verde'},
+  {bg:'#FF6600',tx:'#fff',   name:'Naranja'},
+  {bg:'#FF2222',tx:'#fff',   name:'Rojo'},
+  {bg:'#9B59B6',tx:'#fff',   name:'Morado'},
+  {bg:'#E91E8C',tx:'#fff',   name:'Rosa fuerte'},
+  {bg:'#FF99CC',tx:'#6B0033',name:'Rosa claro'},
+  {bg:'#00BFA5',tx:'#003D35',name:'Turquesa'},
+  {bg:'#8D6E63',tx:'#fff',   name:'Café'},
+  {bg:'#D3D3D3',tx:'#444',   name:'Gris'},
+  {bg:'#4472C4',tx:'#fff',   name:'Azul oscuro'},
+  {bg:'#2ECC71',tx:'#0D5C30',name:'Verde menta'},
+  {bg:'#F39C12',tx:'#fff',   name:'Dorado'},
+  {bg:'#1ABC9C',tx:'#fff',   name:'Esmeralda'},
+  {bg:'#E74C3C',tx:'#fff',   name:'Rojo oscuro'},
+  {bg:'#34495E',tx:'#fff',   name:'Gris oscuro'},
+];
+let selC=0;
+function buildColorDrop(){
+  const drop=document.getElementById('cdrop');drop.innerHTML='';
+  PAL.forEach((c,i)=>{
+    const d=document.createElement('div');
+    d.className='color-option'+(i===selC?' sel':'');
+    d.innerHTML=`<div class="color-opt-dot" style="background:${c.bg}"></div><span class="color-opt-name">${c.name}</span>`;
+    d.onclick=()=>{selC=i;updateColorPreview();buildColorDrop();document.getElementById('cdrop').classList.remove('open');};
+    drop.appendChild(d);
+  });
+}
+function updateColorPreview(){const c=PAL[selC];document.getElementById('cdot').style.background=c.bg;document.getElementById('cname').textContent=c.name;}
+function toggleColorDrop(){document.getElementById('cdrop').classList.toggle('open');}
+document.addEventListener('click',function(e){const w=document.getElementById('csw');if(w&&!w.contains(e.target))document.getElementById('cdrop').classList.remove('open');});
+
+// ── Colombia holidays ─────────────────────────────────────────
+function easter(y){
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,
+        f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),
+        h=(19*a+b-d-g+15)%30,i2=Math.floor(c/4),k=c%4,
+        l=(32+2*e+2*i2-h-k)%7,m=Math.floor((a+11*h+22*l)/451),
+        mt=Math.floor((h+l-7*m+114)/31),dy=((h+l-7*m+114)%31)+1;
+  return new Date(y,mt-1,dy);
+}
+function nxtMon(d){const r=new Date(d),dw=r.getDay();if(dw===0)r.setDate(r.getDate()+1);else if(dw!==1)r.setDate(r.getDate()+(8-dw));return r;}
+function addD(d,n){const r=new Date(d);r.setDate(r.getDate()+n);return r;}
+function fk(d){return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;}
+function festivos(y){
+  const E=easter(y),h={};const f=(d,n)=>{h[fk(d)]=n;};
+  f(new Date(y,0,1),'Año Nuevo');f(nxtMon(new Date(y,0,6)),'Reyes Magos');
+  f(nxtMon(new Date(y,2,19)),'San José');f(addD(E,-7),'Dom. de Ramos');
+  f(addD(E,-3),'Jueves Santo');f(addD(E,-2),'Viernes Santo');
+  f(E,'Resurrección');f(new Date(y,4,1),'Día del Trabajo');
+  f(nxtMon(addD(E,43)),'Ascensión');f(nxtMon(addD(E,64)),'Corpus Christi');
+  f(nxtMon(addD(E,71)),'Sagrado Corazón');f(nxtMon(new Date(y,5,29)),'S. Pedro y Pablo');
+  f(new Date(y,6,20),'Independencia');f(new Date(y,7,7),'Batalla de Boyacá');
+  f(nxtMon(new Date(y,7,15)),'Asunción');f(nxtMon(new Date(y,9,12)),'Día de la Raza');
+  f(nxtMon(new Date(y,10,1)),'Todos los Santos');f(nxtMon(new Date(y,10,11)),'Indep. Cartagena');
+  f(new Date(y,11,8),'Inmac. Concepción');f(new Date(y,11,25),'Navidad');
+  return h;
+}
+
+// ── State ─────────────────────────────────────────────────────
+const MN=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const STORAGE_KEY='cal_pqrs_v2';
+let yr=new Date().getFullYear(), mo=new Date().getMonth();
+let evs={}, pends={}, varios={};
+let ek=null, adk=null, isPend=false, isVar=false, dragKey=null, isDirty=false;
+
+function markDirty(){
+  isDirty=true;
+  document.getElementById('btnSave').classList.add('dirty');
+  document.getElementById('saveStatus').textContent='Cambios sin guardar';
+}
+function markClean(){
+  isDirty=false;
+  document.getElementById('btnSave').classList.remove('dirty');
+  document.getElementById('saveStatus').textContent='✓ Guardado';
+  setTimeout(()=>{if(!isDirty)document.getElementById('saveStatus').textContent='';},2500);
+}
+let autoSaveTimer=null;
+function persistSave(){
+  try{
+    const payload = JSON.stringify({evs, pends, varios, savedAt: new Date().toISOString()});
+    const encoded = btoa(unescape(encodeURIComponent(payload)));
+    let html = document.documentElement.outerHTML;
+    html = html.replace(/<script[^>]*id="__cal_data__"[^>]*>[\s\S]*?<\/script>/,'');
+    const dataTag = '<script id="__cal_data__" type="application/json" data-enc="b64">'+encoded+'<\/script>';
+    html = html.replace(/<\/body>/, dataTag + '</body>');
+    const blob = new Blob([html], {type:'text/html;charset=utf-8'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'CALENDARIO_PQRs.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(a.href);
+    markClean();
+  }
+  catch(e){console.error(e);document.getElementById('saveStatus').textContent='Error al guardar';}
+}
+function saveNow(){
+  if(gsToken){ gsSave(); markClean(); }
+  else { persistSave(); }
+}
+function loadSaved(){
+  // 1. Try embedded data tag (saved by persistSave)
+  try{
+    const tag=document.getElementById('__cal_data__');
+    if(tag&&tag.textContent.trim()){
+      const raw=decodeURIComponent(escape(atob(tag.textContent.trim())));
+      const d=JSON.parse(raw);
+      if(d.evs)Object.assign(evs,d.evs);
+      if(d.pends)Object.assign(pends,d.pends);
+      if(d.varios)Object.assign(varios,d.varios);
+      return;
+    }
+  }catch(e){}
+  // 2. Fallback: localStorage (older versions)
+  try{const raw=localStorage.getItem(STORAGE_KEY);if(raw){const d=JSON.parse(raw);if(d.evs)Object.assign(evs,d.evs);if(d.pends)Object.assign(pends,d.pends);if(d.varios)Object.assign(varios,d.varios);}}catch(e){}
+}
+// ── Helpers ───────────────────────────────────────────────────
+function getKeys(dayKey){
+  return Object.keys(evs).filter(k=>k.startsWith(dayKey+'-'))
+    .sort((a,b)=>parseInt(a.split('-').pop())-parseInt(b.split('-').pop()));
+}
+function nextKey(dk){let n=0;while(evs[`${dk}-${n}`])n++;return `${dk}-${n}`;}
+function nextPendKey(){
+  // Scoped to current yr-mo
+  const pre=`pend-${yr}-${mo}`;
+  let n=0;while(pends[`${pre}-${n}`])n++;return `${pre}-${n}`;
+}
+function getPendKeys(){
+  // Only return keys for current month
+  const pre=`pend-${yr}-${mo}-`;
+  return Object.keys(pends).filter(k=>k.startsWith(pre))
+    .sort((a,b)=>parseInt(a.split('-').pop())-parseInt(b.split('-').pop()));
+}
+function nextVarKey(){
+  const pre=`var-${yr}-${mo}`;
+  let n=0;while(varios[`${pre}-${n}`])n++;return `${pre}-${n}`;
+}
+function getVarKeys(){
+  const pre=`var-${yr}-${mo}-`;
+  return Object.keys(varios).filter(k=>k.startsWith(pre))
+    .sort((a,b)=>parseInt(a.split('-').pop())-parseInt(b.split('-').pop()));
+}
+function dateKey(d){return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/'/g,'&#39;').replace(/"/g,'&quot;');}
+
+// ── Build 5 equal weeks regardless of month length ────────────
+// Returns array of 5 weeks, each with exactly 7 days.
+// We always start from the Monday on or before the 1st.
+// If month needs only 4 rows we pad the 5th with extra days.
+function buildFiveWeeks(y,m){
+  const fd=new Date(y,m,1);
+  let dow=fd.getDay(); dow=dow===0?6:dow-1; // Monday=0
+  const start=new Date(y,m,1-dow);
+  const weeks=[];
+  let cur=new Date(start);
+  for(let w=0;w<5;w++){
+    const week=[];
+    for(let d=0;d<7;d++){week.push(new Date(cur));cur.setDate(cur.getDate()+1);}
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+function eventPill(k,ev,pfx){
+  const ci=(ev.c!=null&&ev.c<PAL.length)?ev.c:0,col=PAL[ci];
+  const parts=[ev.p,ev.u,ev.a].filter(Boolean);
+  const lbl=parts.join(' - ')||'(sin título)';
+  return `<button class="ep" draggable="true" style="background:${col.bg};color:${col.tx}"
+    ondragstart="dstart(event,'${k}','${pfx}')" ondragend="dend(event)"
+    onclick="oe('${k}','${pfx}')" title="${esc(lbl)}">${esc(lbl)}</button>`;
+}
+
+// ── Nav ───────────────────────────────────────────────────────
+function syncNav(){
+  document.getElementById('ml').textContent=MN[mo].toUpperCase()+' '+yr;
+  document.getElementById('monthSel').value=String(mo);
+  document.getElementById('yearInp').value=yr;
+}
+function onMonthSel(){mo=parseInt(document.getElementById('monthSel').value);syncNav();render();}
+function onYearInp(){const v=parseInt(document.getElementById('yearInp').value);if(v>=2000&&v<=2100){yr=v;syncNav();render();}}
+
+// ── Render ────────────────────────────────────────────────────
+function weekHTML(wk, wi, fests){
+  let h=`<div class="wblock"><div class="whead">SEMANA ${wi+1}</div><div class="week-days">`;
+  wk.forEach((dt,di)=>{
+    const key=dateKey(dt);
+    const isCur=dt.getMonth()===mo;
+    const isWe=di>=5;
+    const festNom=isCur?fests[key]:null;
+    const isFes=!!festNom;
+    let rc='drow';
+    if(!isCur) rc+=' out-month';
+    else if(isFes) rc+=' festivo';
+    else if(isWe) rc+=' we';
+    h+=`<div class="${rc}">`;
+    h+=`<div class="dnum${isCur?(isFes?' fn':' cur'):''}">${dt.getDate()}</div>`;
+    if(isCur){
+      h+=`<div class="devs" ondragover="dov(event)" ondragleave="dlv(event)" ondrop="drop(event,'${key}','cal')">`;
+      if(isFes) h+=`<span class="fes-label">${esc(festNom)}</span>`;
+      getKeys(key).forEach(k=>{h+=eventPill(k,evs[k],'cal');});
+      h+=`<button class="ab" onclick="oa('${key}','cal')">+ agregar</button>`;
+      h+=`</div>`;
+    } else {
+      h+=`<div class="devs"></div>`;
+    }
+    h+=`</div>`;
+  });
+  h+=`</div></div>`;
+  return h;
+}
+
+function render(){
+  const weeks=buildFiveWeeks(yr,mo), fests=festivos(yr);
+  const hasFive=weeks.length===5;
+
+  // Apply stored column widths if any
+  applyColWidths();
+
+  // Row 1: always semanas 1–4
+  let top=`<div class="wrow-top" id="wrow-top">`;
+  for(let i=0;i<4;i++){
+    top+=`<div class="col-wrap" id="col-${i}" style="${getColStyle(i)}">`;
+    top+=weekHTML(weeks[i],i,fests);
+    top+=`<div class="resize-handle" onmousedown="startResize(event,${i})"></div>`;
+    top+=`</div>`;
+  }
+  top+=`</div>`;
+
+  // VARIOS block
+  const varHTML=`<div class="col-wrap" id="col-var" style="${getColStyle('var')}">
+    <div class="var-block">
+    <div class="whead var-head">VARIOS</div>
+    <div class="var-inner" ondragover="dov(event)" ondragleave="dlv(event)" ondrop="drop(event,'var','var')">
+    ${getVarKeys().map(k=>eventPill(k,varios[k],'var')).join('')}
+    <button class="ab" onclick="oa('var','var')">+ agregar</button>
+    </div></div>
+    <div class="resize-handle" onmousedown="startResize(event,'var')"></div>
+    </div>`;
+
+  // PENDIENTES block
+  const pendHTML=`<div class="col-wrap" id="col-pend" style="${getColStyle('pend')}">
+    <div class="pend-block">
+    <div class="whead pend-head">PENDIENTES</div>
+    <div class="pend-inner" ondragover="dov(event)" ondragleave="dlv(event)" ondrop="drop(event,'pend','pend')">
+    ${getPendKeys().map(k=>eventPill(k,pends[k],'pend')).join('')}
+    <button class="ab" onclick="oa('pend','pend')">+ agregar</button>
+    </div></div>
+    </div>`;
+
+  // Row 2: [week5 if exists] + VARIOS + PENDIENTES
+  let bot=`<div class="wrow-bot" id="wrow-bot">`;
+  if(hasFive){
+    bot+=`<div class="col-wrap" id="col-4" style="${getColStyle(4)}">`;
+    bot+=weekHTML(weeks[4],4,fests);
+    bot+=`<div class="resize-handle" onmousedown="startResize(event,4)"></div>`;
+    bot+=`</div>`;
+  }
+  bot+=varHTML;
+  bot+=pendHTML;
+  bot+=`</div>`;
+
+  document.getElementById('cal').innerHTML=top+bot;
+}
+
+// ── Drag & Drop ───────────────────────────────────────────────
+function dstart(e,key,pfx){
+  dragKey={key,pfx};
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed='move';
+  e.dataTransfer.setData('text/plain',key);
+  e.stopPropagation();
+}
+function dend(e){
+  document.querySelectorAll('.ep.dragging').forEach(el=>el.classList.remove('dragging'));
+  document.querySelectorAll('.devs.drag-over,.pend-inner.drag-over,.var-inner.drag-over').forEach(el=>el.classList.remove('drag-over'));
+  dragKey=null;
+}
+function dov(e){e.preventDefault();e.dataTransfer.dropEffect='move';e.currentTarget.classList.add('drag-over');}
+function dlv(e){e.currentTarget.classList.remove('drag-over');}
+function drop(e,targetDay,targetPfx){
+  e.preventDefault();e.currentTarget.classList.remove('drag-over');
+  if(!dragKey)return;
+  const{key,pfx}=dragKey;
+  // Get ev from correct store
+  const ev = pfx==='pend' ? pends[key] : pfx==='var' ? varios[key] : evs[key];
+  if(!ev)return;
+  const srcDay = pfx==='pend'?'pend' : pfx==='var'?'var' : key.split('-').slice(0,3).join('-');
+  // Same destination → no-op
+  if(targetPfx===pfx && (pfx==='pend'||pfx==='var')){dend(e);return;}
+  if(targetPfx==='cal' && pfx==='cal' && targetDay===srcDay){dend(e);return;}
+  // Remove from source
+  if(pfx==='pend') delete pends[key];
+  else if(pfx==='var') delete varios[key];
+  else delete evs[key];
+  // Add to target
+  if(targetPfx==='pend') pends[nextPendKey()]=ev;
+  else if(targetPfx==='var') varios[nextVarKey()]=ev;
+  else evs[nextKey(targetDay)]=ev;
+  dragKey=null;markDirty();render();
+}
+
+// ── Delete month ──────────────────────────────────────────────
+function confirmDelete(){
+  document.getElementById('confMsg').textContent=`¿Estás seguro que deseas eliminar todos los eventos de ${MN[mo]} ${yr}? Esta acción no se puede deshacer.`;
+  document.getElementById('confOv').classList.add('open');
+}
+function deleteMonth(){
+  const prefix=`${yr}-${mo}-`;
+  Object.keys(evs).forEach(k=>{if(k.startsWith(prefix))delete evs[k];});
+  document.getElementById('confOv').classList.remove('open');
+  markDirty();render();
+}
+
+// ── Export Excel ──────────────────────────────────────────────
+function exportExcel(){
+  const wb=XLSX.utils.book_new();
+  const evRows=[['Fecha','Día','Número de proceso','Ubicación / Dirección','Actividad / Descripción','Elemento a consignar','Hora de consignación','Observaciones','Color']];
+  Object.keys(evs).sort().forEach(k=>{
+    const ev=evs[k];const parts=k.split('-');if(parts.length<4)return;
+    const dy=parseInt(parts[2]),mo2=parseInt(parts[1]),yr2=parseInt(parts[0]);
+    const dt=new Date(yr2,mo2,dy);
+    const dias=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
+    const ci=(ev.c!=null&&ev.c<PAL.length)?ev.c:0;
+    evRows.push([`${String(dy).padStart(2,'0')}/${String(mo2+1).padStart(2,'0')}/${yr2}`,dias[dt.getDay()],ev.p||'',ev.u||'',ev.a||'',ev.e||'',ev.h||'',ev.o||'',PAL[ci].name]);
+  });
+  const ws1=XLSX.utils.aoa_to_sheet(evRows);
+  ws1['!cols']=[{wch:11},{wch:5},{wch:14},{wch:28},{wch:28},{wch:20},{wch:14},{wch:28},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws1,'Eventos');
+
+  const pRows=[['#','Número de proceso','Ubicación / Dirección','Actividad / Descripción','Elemento a consignar','Hora de consignación','Observaciones','Color']];
+  getPendKeys().forEach((k,i)=>{
+    const ev=pends[k];const ci=(ev.c!=null&&ev.c<PAL.length)?ev.c:0;
+    pRows.push([i+1,ev.p||'',ev.u||'',ev.a||'',ev.e||'',ev.h||'',ev.o||'',PAL[ci].name]);
+  });
+  const ws2=XLSX.utils.aoa_to_sheet(pRows);
+  ws2['!cols']=[{wch:4},{wch:14},{wch:28},{wch:28},{wch:20},{wch:14},{wch:28},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws2,'Pendientes');
+
+  const vRows=[['#','Número de proceso','Ubicación / Dirección','Actividad / Descripción','Elemento a consignar','Hora de consignación','Observaciones','Color']];
+  getVarKeys().forEach((k,i)=>{
+    const ev=varios[k];const ci=(ev.c!=null&&ev.c<PAL.length)?ev.c:0;
+    vRows.push([i+1,ev.p||'',ev.u||'',ev.a||'',ev.e||'',ev.h||'',ev.o||'',PAL[ci].name]);
+  });
+  const ws3=XLSX.utils.aoa_to_sheet(vRows);
+  ws3['!cols']=[{wch:4},{wch:14},{wch:28},{wch:28},{wch:20},{wch:14},{wch:28},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws3,'Varios');
+
+  XLSX.writeFile(wb,`calendario_pqrs_${yr}_${String(mo+1).padStart(2,'0')}.xlsx`);
+}
+
+// ── Import ────────────────────────────────────────────────────
+function importData(e){
+  const file=e.target.files[0];if(!file)return;
+  const ext=file.name.split('.').pop().toLowerCase();
+  const reader=new FileReader();
+
+  if(ext==='json'){
+    reader.onload=function(ev){
+      try{
+        const data=JSON.parse(ev.target.result);
+        if(data.evs)Object.assign(evs,data.evs);
+        if(data.pends)Object.assign(pends,data.pends);
+        markDirty();render();
+        alert('Importación JSON exitosa ✓');
+      }catch(err){alert('Error al importar JSON.');}
+    };
+    reader.readAsText(file);
+  } else {
+    // Excel import — reads the exact PROGRAMACION_MENSUAL_PQR format
+    reader.onload=function(ev){
+      try{
+        const wb=XLSX.read(ev.target.result,{type:'array'});
+        let totalImported=0, sheetsRead=0;
+
+        wb.SheetNames.forEach(sheetName=>{
+          const ws=wb.Sheets[sheetName];
+          const result=parseCalendarSheet(ws, sheetName);
+          if(result.events.length>0){
+            result.events.forEach(ev2=>{
+              const dk=`${ev2.yr}-${ev2.mo}-${ev2.day}`;
+              evs[nextKey(dk)]={p:ev2.p,u:ev2.u,a:ev2.a,e:ev2.e||'',h:ev2.h||'',o:ev2.o||'',c:0};
+              totalImported++;
+            });
+            sheetsRead++;
+            // Navigate to last imported month
+            yr=result.yr; mo=result.mo;
+          }
+        });
+
+        syncNav();markDirty();render();
+        alert(`✓ Importación exitosa\n${totalImported} evento(s) importado(s) de ${sheetsRead} hoja(s)`);
+      }catch(err){
+        console.error(err);
+        alert('Error al importar Excel: '+err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+  e.target.value='';
+}
+
+// ── Parser for PROGRAMACION_MENSUAL_PQR Excel format ──────────
+// Layout (verified against real file):
+//
+// Row 1:  Month title in A1  (e.g. "ABRIL 2026")
+// Row 4:  "SEMANA 1" at C4, "SEMANA 2" at G4, "SEMANA 3" at K4
+// Row 27: "SEMANA 4" at C27 [, "SEMANA 5" at G27 if month has 5 weeks]
+//
+// BLOCK 1 (rows 6–24) — Semanas 1, 2, 3 side by side:
+//   Week 1: dayNum=col B, proc=C, ubic=D, act=E
+//   Week 2: dayNum=col F, proc=G, ubic=H, act=I
+//   Week 3: dayNum=col J, proc=K, ubic=L, act=M
+//
+// BLOCK 2 (rows 29–47) — Semanas 4, 5 side by side:
+//   Week 4: dayNum=col B, proc=C, ubic=D, act=E
+//   Week 5: dayNum=col F, proc=G, ubic=H, act=I
+//
+// Col A (row merged across ~3 rows) = day-of-week name
+// Multiple events per day = multiple rows within the merged block
+// Remaining rows (48+) = loose extra events (loaded as pendientes)
+
+function parseCalendarSheet(ws, sheetName){
+  // ── 1. Detect month/year ──────────────────────────────────
+  const MONTH_MAP={
+    'ENERO':0,'FEBRERO':1,'MARZO':2,'ABRIL':3,'MAYO':4,'JUNIO':5,
+    'JULIO':6,'AGOSTO':7,'SEPTIEMBRE':8,'OCTUBRE':9,'NOVIEMBRE':10,'DICIEMBRE':11
+  };
+  const title=String(XLSX.utils.sheet_to_json(ws,{header:1,defval:''})[0]?.[0]||sheetName).toUpperCase();
+  let sheet_mo=null, sheet_yr=null;
+  for(const [mn,mi] of Object.entries(MONTH_MAP)){if(title.includes(mn)){sheet_mo=mi;break;}}
+  const ym=title.match(/(\d{4})/);
+  if(ym) sheet_yr=parseInt(ym[1]);
+  if(sheet_mo===null||!sheet_yr) return {events:[],yr:null,mo:null};
+
+  // ── 2. Read all rows as flat array ────────────────────────
+  const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+  function get(row,col){
+    if(!row||col>=row.length) return '';
+    const v=row[col];
+    return v===null||v===undefined?'':String(v).trim();
+  }
+
+  // ── 3. Week group definitions (0-based col indices) ───────
+  // Each entry: [weekIndex, dayNumCol, procCol, ubicCol, actCol]
+  const BLOCK1=[[0,1,2,3,4],[1,5,6,7,8],[2,9,10,11,12]]; // rows 6-24  (idx 5-23)
+  const BLOCK2=[[3,1,2,3,4],[4,5,6,7,8]];                 // rows 29-47 (idx 28-46)
+
+  const DOW_IDX={
+    'LUNES':0,'MARTES':1,'MIERCOLES':2,'MIÉRCOLES':2,
+    'JUEVES':3,'VIERNES':4,'SÁBADO':5,'SABADO':5,'DOMINGO':6
+  };
+
+  const events=[];
+
+  function processBlock(rowSlice, groups){
+    let curDayNums={};  // weekIdx -> day number
+
+    rowSlice.forEach(row=>{
+      if(!row) return;
+
+      // Check col A for day-of-week
+      const colA=get(row,0).toUpperCase().replace('É','E').replace('Á','A');
+      const dow=DOW_IDX[colA]??DOW_IDX[colA.replace('SÁBADO','SABADO')];
+      // (dow not used for date lookup — we use the day number directly)
+
+      // Update day numbers for each week group
+      groups.forEach(([wi,dc])=>{
+        const v=get(row,dc);
+        if(v&&!isNaN(parseInt(v))&&parseInt(v)>=1&&parseInt(v)<=31){
+          curDayNums[wi]=parseInt(v);
+        }
+      });
+
+      // Extract event data for each group
+      groups.forEach(([wi,dc,pc,uc,ac])=>{
+        const p=get(row,pc), u=get(row,uc), a=get(row,ac);
+        if(!p&&!u&&!a) return;
+        const day=curDayNums[wi];
+        if(!day) return;
+
+        // Validate this day exists in sheet_mo/sheet_yr
+        const testDate=new Date(sheet_yr,sheet_mo,day);
+        if(testDate.getMonth()!==sheet_mo) return; // day 31 in a 30-day month etc
+
+        // Detect hora de consignación: if act looks like a time HH:MM
+        let h='', o='', evP=p, evU=u, evA=a;
+        if(/^\d{2}:\d{2}/.test(a)&&!p&&!u){h=a;evA='';}
+        
+        events.push({yr:sheet_yr, mo:sheet_mo, day, p:evP, u:evU, a:evA, e:'', h, o});
+      });
+    });
+  }
+
+  processBlock(rows.slice(5,24),  BLOCK1);
+  processBlock(rows.slice(28,47), BLOCK2);
+
+  return {events, yr:sheet_yr, mo:sheet_mo};
+}
+
+// ── Modal ─────────────────────────────────────────────────────
+function openModal(title,label,ev){
+  document.getElementById('mt').textContent=title;
+  document.getElementById('mm').textContent=label;
+  ['f1','f2','f3','f4','f5','f6'].forEach((id,i)=>{document.getElementById(id).value=ev?[ev.p,ev.u,ev.a,ev.e,ev.h,ev.o][i]||'':''});
+  selC=(ev&&ev.c!=null)?ev.c:0;updateColorPreview();buildColorDrop();
+  document.getElementById('cdrop').classList.remove('open');
+  document.getElementById('bd').style.display=ev?'':'none';
+  document.getElementById('ov').classList.add('open');
+}
+function oa(key,pfx){
+  if(dragKey)return;adk=key;ek=null;isPend=(pfx==='pend');isVar=(pfx==='var');
+  const label=isPend?'📌 Pendientes':isVar?'📋 Varios':(()=>{const p=key.split('-');return '📅 '+parseInt(p[2])+' de '+MN[parseInt(p[1])]+' '+p[0];})();
+  openModal('Nueva actividad',label,null);
+}
+function oe(key,pfx){
+  if(dragKey)return;
+  const ev=pfx==='pend'?pends[key]:pfx==='var'?varios[key]:evs[key];if(!ev)return;
+  ek=key;adk=null;isPend=(pfx==='pend');isVar=(pfx==='var');
+  const label=isPend?'📌 Pendientes':isVar?'📋 Varios':(()=>{const p=key.split('-');return '📅 '+parseInt(p[2])+' de '+MN[parseInt(p[1])]+' '+p[0];})();
+  openModal('Editar actividad',label,ev);
+}
+function close2(){document.getElementById('ov').classList.remove('open');ek=null;adk=null;isPend=false;isVar=false;}
+function save(){
+  const vals=['f1','f2','f3','f4','f5','f6'].map(id=>document.getElementById(id).value.trim());
+  const ev={p:vals[0],u:vals[1],a:vals[2],e:vals[3],h:vals[4],o:vals[5],c:selC};
+  if(ek){if(isPend)pends[ek]=ev;else if(isVar)varios[ek]=ev;else evs[ek]=ev;}
+  else if(adk){if(isPend)pends[nextPendKey()]=ev;else if(isVar)varios[nextVarKey()]=ev;else evs[nextKey(adk)]=ev;}
+  close2();markDirty();render();
+}
+function del(){
+  if(!ek)return;if(isPend)delete pends[ek];else if(isVar)delete varios[ek];else delete evs[ek];
+  close2();markDirty();render();
+}
+
+document.getElementById('ov').addEventListener('click',function(e){if(e.target===this)close2();});
+document.getElementById('confOv').addEventListener('click',function(e){if(e.target===this)this.classList.remove('open');});
+
+// ── Global Search (across ALL months & pendientes) ────────────
+//
+// searchHits: flat array of {key, ev, evYr, evMo, isPend}
+//   — one entry per matching event across the entire dataset
+// searchFocusIdx: which hit is currently shown
+//
+let searchHits=[], searchFocusIdx=-1, activeQuery='';
+
+function searchableText(ev){
+  return [ev.p,ev.u,ev.a,ev.e,ev.h,ev.o].filter(Boolean).join(' ').toLowerCase();
+}
+function highlightText(text,q){
+  if(!q||!text) return esc(text||'');
+  const re=new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi');
+  return esc(text).replace(re,'<mark>$1</mark>');
+}
+
+// Scan every key in evs + varios + pends and return matching hits sorted by date
+function collectHits(q){
+  const hits=[];
+  // Calendar events
+  Object.entries(evs).forEach(([k,ev])=>{
+    if(!searchableText(ev).includes(q)) return;
+    const parts=k.split('-');
+    if(parts.length<3) return;
+    hits.push({key:k, ev, evYr:parseInt(parts[0]), evMo:parseInt(parts[1]), isPend:false, isVar:false});
+  });
+  // Sort by date ascending
+  hits.sort((a,b)=> a.evYr!==b.evYr ? a.evYr-b.evYr : a.evMo!==b.evMo ? a.evMo-b.evMo : 0);
+  // Varios after calendar events
+  Object.entries(varios).forEach(([k,ev])=>{
+    if(!searchableText(ev).includes(q)) return;
+    hits.push({key:k, ev, evYr:null, evMo:null, isPend:false, isVar:true});
+  });
+  // Pendientes at the end
+  Object.entries(pends).forEach(([k,ev])=>{
+    if(!searchableText(ev).includes(q)) return;
+    hits.push({key:k, ev, evYr:null, evMo:null, isPend:true, isVar:false});
+  });
+  return hits;
+}
+
+function onSearch(){
+  const q=document.getElementById('searchInput').value.trim().toLowerCase();
+  document.getElementById('searchClear').style.display=q?'':'none';
+  activeQuery=q;
+  if(!q){
+    searchHits=[];searchFocusIdx=-1;
+    document.getElementById('searchCount').textContent='';
+    document.getElementById('searchNav').style.display='none';
+    render(); // clean re-render without highlights
+    return;
+  }
+  searchHits=collectHits(q);
+  const count=searchHits.length;
+  document.getElementById('searchNav').style.display=count>0?'flex':'none';
+  if(count===0){
+    document.getElementById('searchCount').textContent='Sin resultados';
+    render();
+    return;
+  }
+  // Jump to first result
+  searchFocusIdx=0;
+  jumpToHit(0);
+}
+
+// Navigate to the month of hit[idx], render with highlights, scroll to the pill
+function jumpToHit(idx){
+  if(!searchHits.length) return;
+  idx=((idx%searchHits.length)+searchHits.length)%searchHits.length;
+  searchFocusIdx=idx;
+  const hit=searchHits[idx];
+  const total=searchHits.length;
+
+  // Navigate calendar to the right month if needed
+  if(!hit.isPend){
+    if(yr!==hit.evYr||mo!==hit.evMo){
+      yr=hit.evYr; mo=hit.evMo;
+      syncNav();
+    }
+  }
+
+  // Render with highlights active
+  renderHighlighted(activeQuery, hit.key);
+
+  // Update counter with month context
+  let label=`${idx+1} / ${total}`;
+  if(hit.isVar) label+=` — Varios`;
+  else if(hit.isPend) label+=` — Pendientes`;
+  else label+=` — ${MN[hit.evMo]} ${hit.evYr}`;
+  document.getElementById('searchCount').textContent=label;
+
+  // Scroll focused pill into view after DOM update
+  requestAnimationFrame(()=>{
+    const focused=document.querySelector('.ep.search-focus');
+    if(focused) focused.scrollIntoView({behavior:'smooth',block:'center'});
+  });
+}
+
+// Render the current month with all matching pills highlighted,
+// and the specific focusKey pill given the .search-focus class
+function renderHighlighted(q, focusKey){
+  const savedEP=window.eventPill;
+  window.eventPill=function(k,ev,pfx){
+    const text=searchableText(ev);
+    const matches=q&&text.includes(q);
+    const isFocus=(k===focusKey);
+    const ci=(ev.c!=null&&ev.c<PAL.length)?ev.c:0,col=PAL[ci];
+    const parts=[ev.p,ev.u,ev.a].filter(Boolean);
+    const rawLbl=parts.join(' - ')||'(sin título)';
+    let inner=matches
+      ? [ev.p,ev.u,ev.a].filter(Boolean).map(t=>highlightText(t,q)).join(' - ')
+      : esc(rawLbl);
+    const dimCls = (q&&!matches)?' search-no-match':'';
+    const focCls = isFocus?' search-focus':'';
+    return `<button class="ep${dimCls}${focCls}" draggable="true"
+      style="background:${col.bg};color:${col.tx}"
+      ondragstart="dstart(event,'${k}','${pfx}')" ondragend="dend(event)"
+      onclick="oe('${k}','${pfx}')" title="${esc(rawLbl)}">${inner}</button>`;
+  };
+  render();
+  window.eventPill=savedEP;
+}
+
+function searchStep(dir){
+  if(!searchHits.length) return;
+  jumpToHit(searchFocusIdx+dir);
+}
+function searchKeyNav(e){
+  if(e.key==='Enter'){e.preventDefault();searchStep(e.shiftKey?-1:1);}
+  if(e.key==='Escape') clearSearch();
+}
+function clearSearch(){
+  document.getElementById('searchInput').value='';
+  document.getElementById('searchClear').style.display='none';
+  document.getElementById('searchCount').textContent='';
+  document.getElementById('searchNav').style.display='none';
+  searchHits=[];searchFocusIdx=-1;activeQuery='';
+  render();
+}
+
+// ── Column resize ─────────────────────────────────────────────
+// colWidths: map of colId → pixel width. Persisted in localStorage.
+let colWidths = {};
+const COL_WIDTHS_KEY = 'cal_col_widths';
+
+function loadColWidths(){
+  try{ colWidths = JSON.parse(localStorage.getItem(COL_WIDTHS_KEY)||'{}'); }catch(e){ colWidths={}; }
+}
+function saveColWidths(){
+  try{ localStorage.setItem(COL_WIDTHS_KEY, JSON.stringify(colWidths)); }catch(e){}
+}
+function getColStyle(id){
+  const w = colWidths[String(id)];
+  return w ? `width:${w}px;flex:none;` : '';
+}
+function applyColWidths(){
+  // Applied via inline styles in render(); nothing extra needed here
+}
+
+let _resizeState = null;
+function startResize(e, colId){
+  e.preventDefault();
+  const wrap = document.getElementById(`col-${colId}`);
+  if(!wrap) return;
+  const startX = e.clientX;
+  const startW = wrap.offsetWidth;
+  const handle = e.currentTarget;
+  handle.classList.add('dragging');
+
+  _resizeState = {colId: String(colId), startX, startW, handle};
+
+  function onMove(ev){
+    if(!_resizeState) return;
+    const diff = ev.clientX - _resizeState.startX;
+    const newW = Math.max(80, _resizeState.startW + diff);
+    colWidths[_resizeState.colId] = newW;
+    const el = document.getElementById(`col-${_resizeState.colId}`);
+    if(el){ el.style.width = newW+'px'; el.style.flex = 'none'; }
+  }
+  function onUp(){
+    if(_resizeState){
+      _resizeState.handle.classList.remove('dragging');
+      saveColWidths();
+      _resizeState = null;
+    }
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  }
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+}
+
+// ── Init ──────────────────────────────────────────────────────
+loadColWidths();
+loadSaved();
+syncNav();
+updateColorPreview();
+buildColorDrop();
+render();
+if(Object.keys(evs).length||Object.keys(pends).length){
+  document.getElementById('saveStatus').textContent='✓ Datos cargados';
+  setTimeout(()=>{if(!isDirty)document.getElementById('saveStatus').textContent='';},2000);
+}
+</script>
+</body>
+</html>
